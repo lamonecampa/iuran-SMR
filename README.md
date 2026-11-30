@@ -85,3 +85,21 @@ Jalankan `python -m http.server 8000` lalu buka `http://localhost:8000`.
 
 ## Homepage background
 Foto satelit kawasan Sempu Mulia Residence disimpan lokal di `assets/images/smr-one-residence.webp` dan digunakan sebagai background hero dengan gradient overlay agar teks tetap terbaca. Tidak bergantung pada URL gambar eksternal.
+
+
+## Spesifikasi terpadu SMR-ONE / SIM-MOBILE
+
+Seluruh kebutuhan pengembangan portal web dan aplikasi Android telah dikonsolidasikan dalam dokumen:
+
+- [Spesifikasi SMR-ONE dan SIM-MOBILE](docs/SMR-ONE-SIM-MOBILE-SPEC.md)
+
+Dokumen tersebut mencakup aturan iuran rumah ditempati/kosong, tagihan, pembayaran transfer, rekening bendahara Bank Muamalat, pemasukan/pengeluaran, laporan PDF/Excel, WhatsApp otomatis setiap tanggal 1, hak akses, API Android, keamanan, skema data, dan tahapan pengujian.
+
+### Status implementasi yang harus diperhatikan
+Dokumen spesifikasi **bukan berarti semua fitur sudah terimplementasi**. Source code yang ada tetap merupakan fondasi awal. Modul keuangan, tarif berbasis status hunian, REST API Android, gateway WhatsApp, trigger bulanan, laporan, dan aplikasi Android harus dikembangkan serta diuji bertahap. Jangan menandai fitur selesai sebelum kode, integrasi, dan acceptance criteria-nya benar-benar diuji.
+
+### Aturan iuran yang telah disepakati
+- Rumah ditempati: sampah Rp30.000 + keamanan/Ke-RT-an Rp14.000 + kas/sosial Rp16.000 + air sesuai konfigurasi = Rp60.000 + air.
+- Rumah kosong: komponen tetap Rp60.000 + kontribusi rumah kosong Rp5.000, tanpa tagihan air = Rp65.000.
+- Rekening pembayaran bendahara: Bank Muamalat, 7280000730, a.n. Miftachul Aflach.
+- Pengingat tagihan WhatsApp direncanakan setiap tanggal 1 pukul 08.00 WIB, setelah provider gateway dan trigger Apps Script dikonfigurasi.
