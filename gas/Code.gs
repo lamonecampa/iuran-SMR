@@ -21,11 +21,11 @@ function doGet() {
 /** Run once from the Apps Script editor after binding this project to a private spreadsheet. */
 function initializeSmrDatabase() {
   // SMR-ONE_DATABASE target spreadsheet
-  const spreadsheetId = '1rRt8rFDolA4V3q-1OB0aq0MkqKVjWDrVsZs3VS1iSUI';
-  const ss = SpreadsheetApp.openById(spreadsheetId);
   const props = PropertiesService.getScriptProperties();
-  props.setProperty('SMR_SPREADSHEET_ID', spreadsheetId);
-  ensureSheet_(ss, CFG.USERS, ['user_id','username','role','resident_id','password_salt','password_hash','phone','status','created_at','updated_at','must_change_password']);
+  const spreadsheetId = String(props.getProperty('SMR_SPREADSHEET_ID') || '').trim();
+  if (!spreadsheetId) throw new Error('Set Script Property SMR_SPREADSHEET_ID terlebih dahulu dengan ID Google Spreadsheet privat SMR-ONE.');
+  const ss = SpreadsheetApp.openById(spreadsheetId);
+  ensureSheet_(ss, CFG.USERS, ['user_id','username','role','resident_id','password_salt','password_hash','phone','status','created_at','updated_at','must_change_password','session_version']);
   ensureSheet_(ss, CFG.RESIDENTS, ['resident_id','kavling','nama','phone','status','created_at','updated_at']);
   ensureSheet_(ss, CFG.AUDIT, ['event_id','actor_user_id','action','target_id','details','created_at']);
   return {ok:true, spreadsheetId:ss.getId(), sheets:[CFG.USERS,CFG.RESIDENTS,CFG.AUDIT]};
@@ -54,7 +54,7 @@ function bootstrapSuperAdmin() {
     const salt = Utilities.getUuid().replace(/-/g,'');
     const hash = passwordHash_(password, salt);
     const now = new Date();
-    sh.appendRow([id_('USR'),username,'SUPER_ADMIN','',salt,hash,phone,'ACTIVE',now,now,false]);
+    sh.appendRow([id_('USR'),username,'SUPER_ADMIN','',salt,hash,phone,'ACTIVE',now,now,false,0]);
     audit_('', 'BOOTSTRAP_SUPER_ADMIN', username, 'Super Admin dibuat');
     ['BOOTSTRAP_USERNAME','BOOTSTRAP_PASSWORD','BOOTSTRAP_NAME','BOOTSTRAP_PHONE'].forEach(k=>p.deleteProperty(k));
     return {ok:true,message:'Super Admin berhasil dibuat. Simpan username dan password di tempat aman.'};
@@ -76,7 +76,7 @@ function login(username, password) {
   }
   cache.remove(throttleKey);
   const token = Utilities.getUuid().replace(/-/g,'') + Utilities.getUuid().replace(/-/g,'');
-  const session = {user_id:user.user_id, username:user.username, role:user.role, resident_id:user.resident_id || '', issued_at:Date.now()};
+  const session = {user_id:user.user_id, username:user.username, role:user.role, resident_id:user.resident_id || '', session_version:Number(user.session_version || 0), issued_at:Date.now()};
   cache.put('session_' + sha256_(token), JSON.stringify(session), CFG.SESSION_TTL);
   audit_(user.user_id, 'LOGIN', user.user_id, 'Login berhasil');
   return {ok:true,token:token,user:{username:user.username,role:user.role,resident_id:user.resident_id || '',must_change_password:user.must_change_password === true || String(user.must_change_password)==='TRUE'}};
@@ -110,7 +110,7 @@ function adminCreateResident(token, input) {
     if (ur.some(r => r.resident_id && rr.find(x=>x.resident_id===r.resident_id && String(x.kavling).toUpperCase()===kavling))) throw new Error('Kavling sudah memiliki akun.');
     const residentId = id_('RES'), userId = id_('USR'), now = new Date(), salt = Utilities.getUuid().replace(/-/g,'');
     residents.appendRow([residentId,kavling,nama,phone,'ACTIVE',now,now]);
-    users.appendRow([userId,username,'WARGA',residentId,salt,passwordHash_(password,salt),phone,'ACTIVE',now,now,true]);
+    users.appendRow([userId,username,'WARGA',residentId,salt,passwordHash_(password,salt),phone,'ACTIVE',now,now,true,0]);
     audit_(actor.user_id,'CREATE_RESIDENT_ACCOUNT',residentId,'Kavling '+kavling+'; username '+username);
     return {ok:true,resident_id:residentId,username:username,message:'Akun warga berhasil dibuat. Minta warga mengganti password saat pertama kali login.'};
   } finally { lock.releaseLock(); }
@@ -161,16 +161,20 @@ function adminUpdateResident(token, residentId, input) {
 function adminResetResidentPassword(token, residentId, newPassword) {
   const actor = requireRole_(token, ['SUPER_ADMIN']);
   validatePassword_(newPassword);
-  const sh = db_().getSheetByName(CFG.USERS);
-  const u = findRow_(sh, 'resident_id', residentId);
-  if (!u || u.data.role !== 'WARGA') throw new Error('Akun warga tidak ditemukan.');
-  const salt = Utilities.getUuid().replace(/-/g,'');
-  sh.getRange(u.row, 5).setValue(salt);
-  sh.getRange(u.row, 6).setValue(passwordHash_(newPassword, salt));
-  sh.getRange(u.row, 10).setValue(new Date());
-  sh.getRange(u.row, 11).setValue(true);
-  audit_(actor.user_id, 'RESET_RESIDENT_PASSWORD', residentId, 'Password direset oleh Super Admin; wajib ganti saat login');
-  return {ok:true, message:'Password berhasil direset. Warga wajib menggantinya saat login berikutnya.'};
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    const sh = db_().getSheetByName(CFG.USERS);
+    const u = findRow_(sh, 'resident_id', residentId);
+    if (!u || u.data.role !== 'WARGA') throw new Error('Akun warga tidak ditemukan.');
+    const salt = Utilities.getUuid().replace(/-/g,'');
+    sh.getRange(u.row, 5).setValue(salt);
+    sh.getRange(u.row, 6).setValue(passwordHash_(newPassword, salt));
+    sh.getRange(u.row, 10).setValue(new Date());
+    sh.getRange(u.row, 11).setValue(true);
+    bumpSessionVersion_(sh, u.row, u.data.session_version);
+    audit_(actor.user_id, 'RESET_RESIDENT_PASSWORD', residentId, 'Password direset oleh Super Admin; seluruh sesi lama dicabut');
+    return {ok:true, message:'Password berhasil direset. Seluruh sesi lama dicabut; warga wajib login dan mengganti password.'};
+  } finally { lock.releaseLock(); }
 }
 
 function getMyProfile(token) {
@@ -203,15 +207,22 @@ function updateMyPhone(token, newPhone) {
 function changeMyPassword(token, oldPassword, newPassword) {
   const s=requireRole_(token,['SUPER_ADMIN','WARGA'],true);
   validatePassword_(newPassword);
-  const sh=db_().getSheetByName(CFG.USERS), found=findRow_(sh,'user_id',s.user_id);
-  if(!found) throw new Error('Akun tidak ditemukan.');
-  const r=found.data;
-  if(!safeEqual_(passwordHash_(String(oldPassword||''),r.password_salt||''),r.password_hash||'')) throw new Error('Password lama tidak sesuai.');
-  const salt=Utilities.getUuid().replace(/-/g,'');
-  sh.getRange(found.row,5).setValue(salt); sh.getRange(found.row,6).setValue(passwordHash_(newPassword,salt));
-  sh.getRange(found.row,10).setValue(new Date()); sh.getRange(found.row,11).setValue(false);
-  audit_(s.user_id,'CHANGE_PASSWORD',s.user_id,'Password diganti');
-  return {ok:true};
+  const lock=LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    const sh=db_().getSheetByName(CFG.USERS), found=findRow_(sh,'user_id',s.user_id);
+    if(!found) throw new Error('Akun tidak ditemukan.');
+    const r=found.data;
+    if(!safeEqual_(passwordHash_(String(oldPassword||''),r.password_salt||''),r.password_hash||'')) throw new Error('Password lama tidak sesuai.');
+    const salt=Utilities.getUuid().replace(/-/g,'');
+    sh.getRange(found.row,5).setValue(salt); sh.getRange(found.row,6).setValue(passwordHash_(newPassword,salt));
+    sh.getRange(found.row,10).setValue(new Date()); sh.getRange(found.row,11).setValue(false);
+    const version=bumpSessionVersion_(sh, found.row, r.session_version);
+    // Keep only the current session alive; all other sessions are revoked.
+    s.session_version=version;
+    CacheService.getScriptCache().put('session_'+sha256_(token), JSON.stringify(s), CFG.SESSION_TTL);
+    audit_(s.user_id,'CHANGE_PASSWORD',s.user_id,'Password diganti; sesi lain dicabut');
+    return {ok:true};
+  } finally { lock.releaseLock(); }
 }
 
 function setResidentStatus(token, residentId, status) {
@@ -226,6 +237,15 @@ function setResidentStatus(token, residentId, status) {
   return {ok:true};
 }
 
+function bumpSessionVersion_(sh, row, currentVersion) {
+  const headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
+  const col=headers.indexOf('session_version')+1;
+  if(!col) throw new Error('Kolom session_version belum tersedia. Jalankan initializeSmrDatabase() terlebih dahulu.');
+  const next=Number(currentVersion||0)+1;
+  sh.getRange(row,col).setValue(next);
+  return next;
+}
+
 function session_(token) {
   if(!token || typeof token!=='string' || token.length<40) return null;
   const raw=CacheService.getScriptCache().get('session_'+sha256_(token));
@@ -238,6 +258,7 @@ function requireRole_(token, roles, allowPasswordChange) {
   if(!roles.includes(s.role)) throw new Error('Anda tidak memiliki hak akses untuk tindakan ini.');
   const u=rows_(db_().getSheetByName(CFG.USERS)).find(r=>r.user_id===s.user_id);
   if(!u || u.status!=='ACTIVE') throw new Error('Akun tidak aktif. Hubungi Super Admin.');
+  if(Number(s.session_version || 0)!==Number(u.session_version || 0)) throw new Error('Sesi telah dicabut karena perubahan keamanan. Silakan login kembali.');
   const mustChange=u.must_change_password===true || String(u.must_change_password)==='TRUE';
   if(mustChange && !allowPasswordChange) throw new Error('Demi keamanan, ganti password sementara terlebih dahulu sebelum menggunakan fitur lain.');
   return s;
@@ -249,7 +270,18 @@ function db_() {
 }
 function ensureSheet_(ss,name,headers) {
   let sh=ss.getSheetByName(name); if(!sh) sh=ss.insertSheet(name);
-  if(sh.getLastRow()===0) sh.getRange(1,1,1,headers.length).setValues([headers]);
+  if(sh.getLastRow()===0) {
+    sh.getRange(1,1,1,headers.length).setValues([headers]);
+  } else {
+    const lastCol=Math.max(sh.getLastColumn(),1);
+    const current=sh.getRange(1,1,1,lastCol).getValues()[0].map(v=>String(v||'').trim());
+    for(let i=0;i<Math.min(current.length,headers.length);i++) {
+      if(current[i]!==headers[i]) throw new Error('Header sheet '+name+' tidak sesuai pada kolom '+(i+1)+'. Tidak ada data yang diubah. Periksa migrasi secara manual sebelum melanjutkan.');
+    }
+    if(current.length<headers.length) {
+      sh.getRange(1,current.length+1,1,headers.length-current.length).setValues([headers.slice(current.length)]);
+    }
+  }
   sh.setFrozenRows(1); sh.getRange(1,1,1,headers.length).setFontWeight('bold');
   return sh;
 }
