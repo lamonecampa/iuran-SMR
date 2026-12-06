@@ -41,7 +41,7 @@ GitHub Pages dapat menayangkan homepage statis. Integrasi Google Sheets dan noti
 - Admin dan warga memiliki otorisasi berbeda.
 - Spreadsheet tidak boleh dibagikan publik.
 - Simpan token gateway di Apps Script Properties.
-- Validasi seluruh input dan gunakan LockService untuk operasi tulis.
+- Validasi seluruh input dan gunakan LockService untuk operasi tulis yang memengaruhi akun dan status akses. Inisialisasi memeriksa urutan header dan hanya menambahkan kolom migrasi di bagian akhir; tidak menghapus atau menimpa data.
 - Catat dan batasi percobaan login serta notifikasi.
 
 ## Autentikasi Google Apps Script (implementasi awal)
@@ -52,11 +52,12 @@ Kode backend ada di folder `gas/`. Frontend portal dijalankan oleh Apps Script H
 1. Buat Google Spreadsheet privat khusus SMR-ONE.
 2. Dari spreadsheet pilih Extensions > Apps Script.
 3. Tambahkan file script `Code.gs` dari folder `gas/` dan file HTML bernama `Index` dari `gas/Index.html`. Aktifkan manifest `appsscript.json` bila diperlukan.
-4. Jalankan `initializeSmrDatabase()` dari editor Apps Script dan izinkan akses. Fungsi ini membuat sheet USERS, RESIDENTS, dan AUDIT_LOG.
-5. Buka Project Settings > Script Properties. Tambahkan `BOOTSTRAP_USERNAME`, `BOOTSTRAP_PASSWORD`, `BOOTSTRAP_NAME`, dan `BOOTSTRAP_PHONE`. Gunakan password acak minimal 12 karakter dan nomor HP format 628xxxxxxxxxx.
-6. Jalankan `bootstrapSuperAdmin()` satu kali. Properti bootstrap akan dihapus setelah akun berhasil dibuat.
-7. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. URL deployment adalah portal login SMR-ONE. Jangan bagikan spreadsheet.
-8. Buat akun warga dari menu Buat Akun Warga pada Dashboard Super Admin. Satu kavling hanya boleh memiliki satu akun.
+4. Di Project Settings > Script Properties, tambahkan `SMR_SPREADSHEET_ID` dengan ID spreadsheet privat yang dibuat pada langkah 1. Jangan menaruh ID target database tetap di source code.
+5. Jalankan `initializeSmrDatabase()` dari editor Apps Script dan izinkan akses. Fungsi ini membuat sheet USERS, RESIDENTS, dan AUDIT_LOG atau memeriksa header sheet yang sudah ada. Jika urutan header tidak cocok, proses dihentikan tanpa menimpa data; audit dan perbaiki migrasi secara manual.
+6. Buka Project Settings > Script Properties. Tambahkan `BOOTSTRAP_USERNAME`, `BOOTSTRAP_PASSWORD`, `BOOTSTRAP_NAME`, dan `BOOTSTRAP_PHONE`. Gunakan password acak minimal 12 karakter dan nomor HP format 628xxxxxxxxxx.
+7. Jalankan `bootstrapSuperAdmin()` satu kali. Properti bootstrap akan dihapus setelah akun berhasil dibuat.
+8. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. URL deployment adalah portal login SMR-ONE. Jangan bagikan spreadsheet.
+9. Buat akun warga dari menu Buat Akun Warga pada Dashboard Super Admin. Satu kavling hanya boleh memiliki satu akun.
 
 ### Model akses
 - Tepat satu akun `SUPER_ADMIN`, dibuat melalui bootstrap satu kali.
@@ -64,7 +65,7 @@ Kode backend ada di folder `gas/`. Frontend portal dijalankan oleh Apps Script H
 - Tidak ada registrasi publik.
 - Warga hanya dapat memperbarui nomor HP dan password akunnya sendiri.
 - Password disimpan sebagai PBKDF2-HMAC-SHA256 (120.000 iterasi) dengan salt unik.
-- Token sesi disimpan di CacheService server-side; sesi berakhir maksimal 6 jam.
+- Token sesi disimpan di CacheService server-side; sesi berakhir maksimal 6 jam. Versi sesi pada akun dipakai untuk mencabut sesi lama setelah reset/ganti password atau perubahan status akun.
 - Backend memeriksa role dan kepemilikan pada setiap fungsi sensitif.
 - Spreadsheet harus tetap privat. Jangan memasukkan password bootstrap atau token ke GitHub.
 
@@ -92,6 +93,7 @@ Foto satelit kawasan Sempu Mulia Residence disimpan lokal di `assets/images/smr-
 Seluruh kebutuhan pengembangan portal web dan aplikasi Android telah dikonsolidasikan dalam dokumen:
 
 - [Spesifikasi SMR-ONE dan SIM-MOBILE](docs/SMR-ONE-SIM-MOBILE-SPEC.md)
+- [Checklist keamanan sebelum produksi](docs/SECURITY-CHECKLIST.md)
 
 Dokumen tersebut mencakup aturan iuran rumah ditempati/kosong, tagihan, pembayaran transfer, rekening bendahara Bank Muamalat, pemasukan/pengeluaran, laporan PDF/Excel, WhatsApp otomatis setiap tanggal 1, hak akses, API Android, keamanan, skema data, dan tahapan pengujian.
 
