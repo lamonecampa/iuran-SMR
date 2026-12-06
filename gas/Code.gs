@@ -228,13 +228,20 @@ function changeMyPassword(token, oldPassword, newPassword) {
 function setResidentStatus(token, residentId, status) {
   const actor=requireRole_(token,['SUPER_ADMIN']);
   if(!['ACTIVE','INACTIVE'].includes(status)) throw new Error('Status tidak valid.');
-  const ss=db_(), r=findRow_(ss.getSheetByName(CFG.RESIDENTS),'resident_id',residentId);
-  if(!r) throw new Error('Warga tidak ditemukan.');
-  const u=findRow_(ss.getSheetByName(CFG.USERS),'resident_id',residentId);
-  r.sheet.getRange(r.row,5).setValue(status); r.sheet.getRange(r.row,7).setValue(new Date());
-  if(u){u.sheet.getRange(u.row,8).setValue(status);u.sheet.getRange(u.row,10).setValue(new Date());}
-  audit_(actor.user_id,'SET_RESIDENT_STATUS',residentId,status);
-  return {ok:true};
+  const lock=LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    const ss=db_(), r=findRow_(ss.getSheetByName(CFG.RESIDENTS),'resident_id',residentId);
+    if(!r) throw new Error('Warga tidak ditemukan.');
+    const u=findRow_(ss.getSheetByName(CFG.USERS),'resident_id',residentId);
+    r.sheet.getRange(r.row,5).setValue(status); r.sheet.getRange(r.row,7).setValue(new Date());
+    if(u){
+      u.sheet.getRange(u.row,8).setValue(status);u.sheet.getRange(u.row,10).setValue(new Date());
+      // Revoke existing sessions even if the account is later reactivated.
+      bumpSessionVersion_(u.sheet,u.row,u.data.session_version);
+    }
+    audit_(actor.user_id,'SET_RESIDENT_STATUS',residentId,status+'; sesi lama dicabut');
+    return {ok:true};
+  } finally { lock.releaseLock(); }
 }
 
 function bumpSessionVersion_(sh, row, currentVersion) {
