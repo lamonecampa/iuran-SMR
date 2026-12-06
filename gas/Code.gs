@@ -107,10 +107,18 @@ function adminCreateResident(token, input) {
     const rr = rows_(residents), ur = rows_(users);
     if (rr.some(r => String(r.kavling).toUpperCase() === kavling)) throw new Error('Nomor kavling sudah terdaftar.');
     if (ur.some(r => r.username === username)) throw new Error('Username sudah digunakan.');
+    if (ur.filter(r => r.role === 'WARGA' && r.status === 'ACTIVE').length >= 50) throw new Error('Batas maksimal 50 akun warga aktif telah tercapai.');
     if (ur.some(r => r.resident_id && rr.find(x=>x.resident_id===r.resident_id && String(x.kavling).toUpperCase()===kavling))) throw new Error('Kavling sudah memiliki akun.');
     const residentId = id_('RES'), userId = id_('USR'), now = new Date(), salt = Utilities.getUuid().replace(/-/g,'');
+    const residentRow = residents.getLastRow() + 1;
     residents.appendRow([residentId,kavling,nama,phone,'ACTIVE',now,now]);
-    users.appendRow([userId,username,'WARGA',residentId,salt,passwordHash_(password,salt),phone,'ACTIVE',now,now,true,0]);
+    try {
+      users.appendRow([userId,username,'WARGA',residentId,salt,passwordHash_(password,salt),phone,'ACTIVE',now,now,true,0]);
+    } catch (writeError) {
+      // Avoid leaving a resident row without its matching login account.
+      if (residents.getLastRow() >= residentRow) residents.deleteRow(residentRow);
+      throw writeError;
+    }
     audit_(actor.user_id,'CREATE_RESIDENT_ACCOUNT',residentId,'Kavling '+kavling+'; username '+username);
     return {ok:true,resident_id:residentId,username:username,message:'Akun warga berhasil dibuat. Minta warga mengganti password saat pertama kali login.'};
   } finally { lock.releaseLock(); }
