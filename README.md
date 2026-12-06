@@ -93,6 +93,7 @@ Foto satelit kawasan Sempu Mulia Residence disimpan lokal di `assets/images/smr-
 Seluruh kebutuhan pengembangan portal web dan aplikasi Android telah dikonsolidasikan dalam dokumen:
 
 - [Spesifikasi SMR-ONE dan SIM-MOBILE](docs/SMR-ONE-SIM-MOBILE-SPEC.md)
+- [Checklist keamanan sebelum produksi](docs/SECURITY-CHECKLIST.md)
 
 Dokumen tersebut mencakup aturan iuran rumah ditempati/kosong, tagihan, pembayaran transfer, rekening bendahara Bank Muamalat, pemasukan/pengeluaran, laporan PDF/Excel, WhatsApp otomatis setiap tanggal 1, hak akses, API Android, keamanan, skema data, dan tahapan pengujian.
 
